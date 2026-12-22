@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Справочник полимеров</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0f766e">
+<style>
+:root{--bg:#eef2f4;--ink:#14232e;--mut:#5b6b76;--acc:#0f766e;--line:#cfd9de;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10191f;--ink:#e3ecef;--mut:#92a3ad;--acc:#4fd1c0;--line:#25343d;--card:#17232b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+h1,h2,h3{font-family:Charter,Georgia,serif;line-height:1.2;margin:0}
+.app{display:grid;grid-template-columns:330px 1fr;min-height:100vh}
+aside{border-right:1px solid var(--line);padding:16px;position:sticky;top:0;height:100vh;overflow:auto}
+main{padding:24px;max-width:860px}
+input,select,textarea{width:100%;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit}
+textarea{min-height:90px;margin:0}
+.item{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:8px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+.item small{display:block;color:var(--mut)}
+.item[aria-current=true]{background:var(--card);box-shadow:inset 3px 0 var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hero{display:flex;gap:18px;align-items:flex-start;margin-bottom:12px}
+.pic{width:150px;height:150px;border-radius:8px;background:var(--card);border:1px solid var(--line);object-fit:contain;flex:none;display:grid;place-items:center;font:700 22px Georgia,serif;color:var(--acc);text-align:center}
+.formula{font-family:Georgia,serif;font-size:18px;color:var(--acc);margin:6px 0}
+table{border-collapse:collapse;width:100%;background:var(--card);margin:12px 0}
+td,th{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.kv th{width:55%;font-weight:500;color:var(--mut)}
+.wrap{overflow-x:auto}
+section{margin:18px 0}section h3{margin-bottom:4px}
+a{color:var(--acc)}.note{color:var(--mut);font-size:14px}
+.btn{border:1px solid var(--acc);background:var(--acc);color:var(--bg);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer;margin:6px 6px 0 0}
+.btn.o{background:none;color:var(--acc)}
+.star{background:none;border:0;font-size:24px;cursor:pointer;color:var(--acc);padding:0 6px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin:12px 0}
+.back{display:none}
+@media(max-width:760px){.app{display:block}aside{position:static;height:auto;border:0}
+body.det aside{display:none}body:not(.det) main{display:none}.back{display:inline-block}.hero{flex-direction:column}main{padding:16px}}
+@media print{aside,.btn,.back,.star,textarea{display:none}.app{display:block}body:not(.det) main{display:block}}
+</style></head>
+<body><div class="app">
+<aside>
+ <h1>Справочник полимеров</h1>
+ <p class="note" id="cnt"></p>
+ <button class="btn" id="qz">Тренировка</button><button class="btn o" id="cm">Сравнение</button>
+ <input id="q" type="search" placeholder="Поиск: ПВХ, гидролиз, трубы…" aria-label="Поиск">
+ <select id="cf" aria-label="Класс полимеров"></select>
+ <div id="list"></div>
+ <p class="note"><button class="btn o" id="ex">Сохранить копию</button><button class="btn o" id="im">Загрузить копию</button><input id="fi" type="file" accept=".json" hidden>
+ <br>Копия хранит избранное, заметки и прогресс тренировки.</p>
+</aside>
+<main id="main"></main>
+</div>
+<script src="data.js"></script>
+<script src="data_extra.js"></script>
+<script>
+const $=s=>document.querySelector(s),P=window.POLYMERS;
+const S={g(k){try{return localStorage.getItem(k)}catch(e){return null}},s(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const J=(k,d)=>{try{return JSON.parse(S.g(k))||d}catch(e){return d}};
+let fav=new Set(J("fav",[])),cmp=J("cmp",[]),sr=J("sr",{}),cls="Все",cur=null,qFav=false;
+const norm=s=>String(s==null?"":s).toLowerCase().replace(/ё/g,"е");
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fm=s=>esc(s).replace(/([A-Za-z)\]])(\d+)/g,"$1<sub>$2</sub>").replace(/\]([nmx])(?![a-z])/g,"]<sub>$1</sub>");
+const wk=p=>(p.w||p.n).replace(/ /g,"_");
+P.forEach(p=>p._h=norm(Object.values(p).join(" ")));
+const classes=["Все","★ Избранное",...[...new Set(P.map(p=>p.cls))].sort((a,b)=>a.localeCompare(b,"ru"))];
+$("#cf").innerHTML=classes.map(c=>`<option>${esc(c)}</option>`).join("");
+$("#cf").onchange=e=>{cls=e.target.value;list()};
+$("#q").oninput=list;
+function list(){
+ const ws=norm($("#q").value).split(/\s+/).filter(Boolean);
+ const r=[...P].sort((a,b)=>a.n.localeCompare(b.n,"ru")).filter(p=>(cls=="Все"||(cls=="★ Избранное"?fav.has(p.id):p.cls==cls))&&ws.every(w=>p._h.includes(w)));
+ $("#cnt").textContent=`Найдено: ${r.length} из ${P.length}. Работает без интернета.`;
+ $("#cm").textContent=`Сравнение (${cmp.length})`;
+ $("#list").innerHTML=r.map(p=>`<button class="item" data-id="${esc(p.id)}" aria-current="${cur==p.id}">${fav.has(p.id)?"★ ":""}${esc(p.n)}<small>${esc(p.a)} · ${esc(p.cls)}</small></button>`).join("")||'<p class="note">Ничего не найдено. Уберите часть слов или смените класс.</p>';
+}
+$("#list").onclick=e=>{const b=e.target.closest(".item");if(b)location.hash=b.dataset.id};
+$("#qz").onclick=()=>{location.hash="quiz";quiz()};
+$("#cm").onclick=()=>{location.hash="cmp";route()};
+function route(){
+ const h=decodeURIComponent(location.hash.slice(1));
+ if(h=="cmp")compare();else if(h=="quiz")quiz();else if(h&&P.some(p=>p.id==h))show(h);else home();
+}
+addEventListener("hashchange",route);
+function home(){
+ cur=null;document.body.classList.remove("det");list();
+ $("#main").innerHTML=`<h2>Добро пожаловать</h2><p>Выберите полимер слева или найдите по слову: названию, реакции, области применения.</p>
+ <ul><li>★ — избранное, заметки к каждому полимеру;</li><li>«Сравнение» — свойства нескольких полимеров в одной таблице;</li><li>«Тренировка» — вопросы к экзамену с повтором слабых тем;</li><li>ссылка вида …/#pvc открывает нужный полимер.</li></ul>
+ <p class="note">Значения ориентировочные, зависят от марки и условий. Для расчётов сверяйтесь с ГОСТ и паспортами материалов.</p>`;
+}
+const back=`<button class="btn o back" id="bk">← К списку</button>`;
+const goBack=()=>{location.hash=""};
+function show(id){
+ const p=P.find(x=>x.id==id);cur=id;document.body.classList.add("det");list();
+ const v=x=>x?esc(x):"—",row=(k,x)=>`<tr><th>${k}</th><td>${v(x)}</td></tr>`;
+ const ex=[["Мономер",p.m],["Торговые названия",p.tn],["Растворители",p.sol],["Стойкость",p.res],["Горючесть",p.fl],["Переработка отходов",p.rec]].filter(x=>x[1]);
+ const en=(p.a.match(/\(([^)]+)\)/)||[])[1]||p.a;
+ $("#main").innerHTML=`${back}
+ <div class="hero"><div class="pic" id="pic">${esc(p.a.split(" ")[0])}</div><div>
+ <h2>${esc(p.n)} <button class="star" id="st" aria-label="Избранное">${fav.has(id)?"★":"☆"}</button></h2>
+ <div class="note">${esc(p.a)} · ${esc(p.cls)}</div><div class="formula">${fm(p.f)}</div><div>Тип синтеза: ${v(p.mech)}</div>
+ <button class="btn o" id="cp">${cmp.includes(id)?"Убрать из сравнения":"⇄ В сравнение"}</button><button class="btn o" onclick="print()">Печать</button></div></div>
+ <table class="kv">${row("Плотность, г/см³",p.d)}${row("Температура стеклования, °C",p.tg)}${row("Температура плавления, °C",p.tm)}${row("Прочность при разрыве, МПа",p.s)}</table>
+ <section><h3>Получение</h3><p>${v(p.syn)}</p></section>
+ <section><h3>Химические реакции и превращения</h3><p>${v(p.rx)}</p></section>
+ <section><h3>Применение</h3><p>${v(p.ap)}</p></section>
+ <section><h3>Производство и переработка</h3><p>${v(p.pr)}</p></section>
+ ${ex.length?`<section><h3>Дополнительно</h3><table class="kv">${ex.map(x=>row(x[0],x[1])).join("")}</table></section>`:""}
+ <section><h3>Мои заметки</h3><textarea id="nt" placeholder="Мнемоника, вопрос с лекции…"></textarea></section>
+ <section><h3>Ссылки (нужен интернет)</h3><p><a href="https://ru.wikipedia.org/wiki/${encodeURIComponent(wk(p))}" target="_blank" rel="noopener">Википедия (рус.)</a> · <a href="https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(en)}" target="_blank" rel="noopener">Википедия (англ.)</a> · <a href="https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(en)}" target="_blank" rel="noopener">PubChem</a></p></section>`;
+ $("#bk").onclick=goBack;
+ $("#st").onclick=()=>{fav.has(id)?fav.delete(id):fav.add(id);S.s("fav",JSON.stringify([...fav]));$("#st").textContent=fav.has(id)?"★":"☆";list()};
+ $("#cp").onclick=()=>{if(cmp.includes(id))cmp=cmp.filter(x=>x!=id);else if(cmp.length>=4)return alert("В сравнении не больше 4 полимеров");else cmp.push(id);S.s("cmp",JSON.stringify(cmp));show(id)};
+ const nt=$("#nt");nt.value=S.g("note:"+id)||"";nt.oninput=()=>S.s("note:"+id,nt.value);
+ picture(p);scrollTo(0,0);
+}
+async function picture(p){
+ const key="img:"+wk(p),el=$("#pic");let u=S.g(key);
+ if(!u&&navigator.onLine){try{const j=await(await fetch("https://ru.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(wk(p)))).json();u=j.thumbnail&&j.thumbnail.source;if(u)S.s(key,u)}catch(e){}}
+ if(u){const i=new Image();i.className="pic";i.alt=p.n;i.onload=()=>{if(cur==p.id&&el.isConnected)el.replaceWith(i)};i.src=u}
+}
+function compare(){
+ cur=null;document.body.classList.add("det");list();
+ const L=cmp.map(i=>P.find(p=>p.id==i)).filter(Boolean);
+ const R=[["Класс","cls"],["Тип синтеза","mech"],["Плотность, г/см³","d"],["Tс, °C","tg"],["Tпл, °C","tm"],["Прочность, МПа","s"],["Растворители","sol"],["Стойкость","res"],["Горючесть","fl"],["Применение","ap"]];
+ $("#main").innerHTML=`${back}<h2>Сравнение</h2>`+(L.length<2?'<p>Добавьте минимум два полимера кнопкой «⇄ В сравнение» в карточке.</p>':
+ `<div class="wrap"><table><tr><th></th>${L.map(p=>`<th>${esc(p.a)}</th>`).join("")}</tr>${R.map(r=>`<tr><th>${r[0]}</th>${L.map(p=>`<td>${esc(p[r[1]])||"—"}</td>`).join("")}</tr>`).join("")}</table></div>`)+
+ (L.length?'<button class="btn o" id="cl">Очистить</button>':"");
+ $("#bk").onclick=goBack;const c=$("#cl");if(c)c.onclick=()=>{cmp=[];S.s("cmp","[]");compare()};
+}
+const Q={syn:"Как получают",rx:"Какие реакции и превращения характерны для",ap:"Где применяют",pr:"Как производят и перерабатывают"};
+function quiz(){
+ cur=null;document.body.classList.add("det");list();
+ const pool=[];P.forEach(p=>Object.keys(Q).forEach(k=>{if(p[k]&&p[k].length>25&&(!qFav||fav.has(p.id))){const b=sr[p.id+":"+k]||0;pool.push([p,k,1/(1+b*b),b])}}));
+ const known=pool.filter(x=>x[3]>=3).length;
+ let h=`${back}<h2>Тренировка</h2><label class="note"><input type="checkbox" id="qf" style="width:auto;margin:0 6px 0 0" ${qFav?"checked":""}>Только избранное</label>`;
+ if(!pool.length){$("#main").innerHTML=h+"<p>Нет вопросов: отметьте полимеры звёздочкой или снимите галочку.</p>";}
+ else{let t=pool.reduce((a,x)=>a+x[2],0)*Math.random(),pk=pool[0];for(const x of pool){t-=x[2];if(t<=0){pk=x;break}}
+  const[p,k]=pk;
+  $("#main").innerHTML=h+`<p class="note">Освоено ${known} из ${pool.length}. Слабые вопросы выпадают чаще.</p>
+  <div class="q"><b>${Q[k]}: ${esc(p.n)} (${esc(p.a)})?</b><p id="ans" hidden>${esc(p[k])}</p></div>
+  <button class="btn" id="sh">Показать ответ</button><span id="gr" hidden><button class="btn" id="ok">Знаю</button><button class="btn o" id="no">Не знаю</button></span>`;
+  $("#sh").onclick=()=>{$("#ans").hidden=false;$("#gr").hidden=false;$("#sh").hidden=true};
+  const g=d=>{const key=p.id+":"+k;sr[key]=d?Math.min((sr[key]||0)+1,4):0;S.s("sr",JSON.stringify(sr));quiz()};
+  $("#ok").onclick=()=>g(1);$("#no").onclick=()=>g(0);}
+ $("#bk").onclick=goBack;$("#qf").onchange=e=>{qFav=e.target.checked;quiz()};
+}
+$("#ex").onclick=()=>{const o={fav:[...fav],sr,cmp,notes:{}};
+ try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("note:"))o.notes[k]=localStorage.getItem(k)}}catch(e){}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="polymers-backup.json";a.click()};
+$("#im").onclick=()=>$("#fi").click();
+$("#fi").onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());
+ fav=new Set(o.fav||[]);sr=o.sr||{};cmp=o.cmp||[];S.s("fav",JSON.stringify([...fav]));S.s("sr",JSON.stringify(sr));S.s("cmp",JSON.stringify(cmp));
+ Object.entries(o.notes||{}).forEach(([k,v])=>S.s(k,v));route();alert("Копия загружена")}catch(x){alert("Не удалось прочитать файл копии")}};
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+route();list();
+</script></body></html>
